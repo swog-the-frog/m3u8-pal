@@ -1,0 +1,6 @@
+[project]
+name = "x-video-downloader"
+version = "0.1.0"
+description = "Browser extension and local ffmpeg companion for downloading playlist videos"
+requires-python = ">=3.9"
+dependencies = []
