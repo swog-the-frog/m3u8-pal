@@ -98,7 +98,12 @@
   }
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    if (!message || message.type !== "listMatches") return false;
+    if (!message) return false;
+    if (message.type === "removeMatch" && message.url) {
+      state.matches.delete(message.url);
+      return false;
+    }
+    if (message.type !== "listMatches") return false;
     checkNavigation();
     sendResponse({
       pageUrl: location.href,

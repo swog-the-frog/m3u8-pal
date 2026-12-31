@@ -12,6 +12,7 @@ const jobs = new Map(); // id -> job UI state
 let activeTabId = null;
 let knownPageUrl = null;
 const seenUrls = new Set();
+const downloadedUrls = new Set();
 let previewObserver = null;
 
 function truncateMiddle(text, max = 76) {
@@ -80,9 +81,38 @@ function clearMatches() {
   updateSendState();
 }
 
+/**
+ * Hide a match row after its download completed. The URL stays in
+ * downloadedUrls for this popup session (until the page changes), is
+ * removed from the content script's capture map, and so does not
+ * reappear on reconcile or popup reopen for the same page.
+ */
+function removeMatchRow(url) {
+  if (!url) return;
+  downloadedUrls.add(url);
+  seenUrls.delete(url);
+  for (const row of [...listEl.querySelectorAll(".row")]) {
+    if (row.dataset.url === url) {
+      previewObserver?.unobserve(row);
+      row.remove();
+    }
+  }
+  if (!seenUrls.size) emptyEl.style.display = "";
+  updateSendState();
+  if (activeTabId != null) {
+    try {
+      Promise.resolve(
+        chrome.tabs.sendMessage(activeTabId, { type: "removeMatch", url }),
+      ).catch(() => {});
+    } catch {
+      // Content script may be gone; local suppression still applies.
+    }
+  }
+}
+
 /** Append one match row (deduped by URL). Returns true if appended. */
 function appendMatch(match) {
-  if (!match?.url || seenUrls.has(match.url)) return false;
+  if (!match?.url || seenUrls.has(match.url) || downloadedUrls.has(match.url)) return false;
   seenUrls.add(match.url);
 
   const row = document.createElement("div");
@@ -126,7 +156,20 @@ function appendMatch(match) {
   timeEl.textContent = new Date(match.firstSeen).toLocaleTimeString();
   meta.append(urlEl, timeEl);
 
-  row.append(checkbox, video, meta);
+  const openBtn = document.createElement("button");
+  openBtn.type = "button";
+  openBtn.className = "openBtn";
+  openBtn.textContent = "Open ↗";
+  openBtn.title = "Open playlist in a new tab";
+  openBtn.setAttribute("aria-label", "Open playlist in a new tab");
+  openBtn.addEventListener("click", (event) => {
+    // Don't let the row-click handler toggle the checkbox too.
+    event.stopPropagation();
+    event.preventDefault();
+    window.open(match.url, "_blank", "noopener");
+  });
+
+  row.append(checkbox, video, meta, openBtn);
   listEl.appendChild(row);
   ensurePreviewObserver().observe(row);
   emptyEl.style.display = "none";
@@ -140,6 +183,7 @@ function appendMatch(match) {
  */
 function syncMatches(matches, pageUrl) {
   if (pageUrl && knownPageUrl && pageUrl !== knownPageUrl) {
+    downloadedUrls.clear();
     clearMatches();
   }
   if (pageUrl) knownPageUrl = pageUrl;
@@ -178,6 +222,9 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   if (message?.type === "matchAdded" && message.match) {
     appendMatch(message.match);
   } else if (message?.type === "matchesReset") {
+    if (message.pageUrl && knownPageUrl && message.pageUrl !== knownPageUrl) {
+      downloadedUrls.clear();
+    }
     knownPageUrl = message.pageUrl || knownPageUrl;
     clearMatches();
   }
@@ -217,6 +264,7 @@ function watchDownload(job, downloadId) {
       job.statusEl.textContent = "downloaded";
       job.downloadBtn.disabled = true;
       job.downloadBtn.textContent = "Downloaded";
+      removeMatchRow(job.url);
     } else if (delta.state.current === "interrupted") {
       chrome.downloads.onChanged.removeListener(listener);
       job.statusEl.textContent = "download interrupted — you can try again";
@@ -261,6 +309,7 @@ function pollJob(job) {
         job.downloadBtn.textContent = "Downloaded";
         job.downloadBtn.style.display = "";
         clearInterval(job.timer);
+        removeMatchRow(job.url);
       } else if (data.status === "done") {
         job.statusEl.textContent = "done";
         job.downloadBtn.disabled = false;
