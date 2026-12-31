@@ -34,25 +34,27 @@ async function checkHealth() {
   }
 }
 
-/** Lazily fetch a video-frame thumbnail; failures leave the placeholder. */
-async function loadThumbnail(row, url) {
-  const img = row.querySelector("img.thumb");
-  if (!img || row.dataset.thumbRequested) return;
-  row.dataset.thumbRequested = "1";
-  try {
-    const res = await fetch(`${companionBase}/thumbnail`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url }),
+/**
+ * Lazily play a native looping preview for a row.
+ *
+ * The playlist URL is assigned only once the row becomes visible after
+ * the popup opens (never during capture on the page), and playback
+ * pauses when the row scrolls out of view. Browsers without native
+ * HLS playback simply leave the placeholder; the row stays selectable.
+ */
+function togglePreview(row, isVisible) {
+  const video = row.querySelector("video.thumb");
+  if (!video) return;
+  if (isVisible) {
+    if (!video.dataset.srcSet) {
+      video.src = row.dataset.url;
+      video.dataset.srcSet = "1";
+    }
+    video.play().catch(() => {
+      video.setAttribute("aria-label", "no preview");
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const blob = await res.blob();
-    img.src = URL.createObjectURL(blob);
-    img.classList.add("loaded");
-    img.removeAttribute("aria-label");
-  } catch {
-    img.setAttribute("aria-label", "no preview");
-    // Placeholder text stays; the row can still be ticked and sent.
+  } else {
+    video.pause();
   }
 }
 
@@ -60,12 +62,9 @@ function renderMatches(matches) {
   listEl.textContent = "";
   emptyEl.style.display = matches.length ? "none" : "";
 
-  const thumbObserver = new IntersectionObserver((entries) => {
+  const previewObserver = new IntersectionObserver((entries) => {
     for (const entry of entries) {
-      if (entry.isIntersecting) {
-        loadThumbnail(entry.target, entry.target.dataset.url);
-        thumbObserver.unobserve(entry.target);
-      }
+      togglePreview(entry.target, entry.isIntersecting);
     }
   });
 
@@ -79,10 +78,18 @@ function renderMatches(matches) {
     checkbox.className = "pick";
     checkbox.addEventListener("change", updateSendState);
 
-    const img = document.createElement("img");
-    img.className = "thumb";
-    img.alt = "";
-    img.setAttribute("aria-label", "loading preview…");
+    const video = document.createElement("video");
+    video.className = "thumb";
+    video.muted = true;
+    video.loop = true;
+    video.playsInline = true;
+    video.preload = "none";
+    video.setAttribute("aria-label", "loading preview…");
+    video.addEventListener(
+      "error",
+      () => video.setAttribute("aria-label", "no preview"),
+      { once: true },
+    );
 
     const meta = document.createElement("div");
     meta.className = "meta";
@@ -95,9 +102,9 @@ function renderMatches(matches) {
     timeEl.textContent = new Date(match.firstSeen).toLocaleTimeString();
     meta.append(urlEl, timeEl);
 
-    row.append(checkbox, img, meta);
+    row.append(checkbox, video, meta);
     listEl.appendChild(row);
-    thumbObserver.observe(row);
+    previewObserver.observe(row);
   }
   updateSendState();
 }
