@@ -261,9 +261,7 @@ function watchDownload(job, downloadId) {
     if (delta.id !== downloadId || !delta.state) return;
     if (delta.state.current === "complete") {
       chrome.downloads.onChanged.removeListener(listener);
-      job.statusEl.textContent = "downloaded";
-      job.downloadBtn.disabled = true;
-      job.downloadBtn.textContent = "Downloaded";
+      job.el.remove();
       removeMatchRow(job.url);
     } else if (delta.state.current === "interrupted") {
       chrome.downloads.onChanged.removeListener(listener);
@@ -304,11 +302,8 @@ function pollJob(job) {
       job.file = data.file;
 
       if (data.downloaded) {
-        job.statusEl.textContent = "downloaded (server copy deleted)";
-        job.downloadBtn.disabled = true;
-        job.downloadBtn.textContent = "Downloaded";
-        job.downloadBtn.style.display = "";
         clearInterval(job.timer);
+        job.el.remove();
         removeMatchRow(job.url);
       } else if (data.status === "done") {
         job.statusEl.textContent = "done";
