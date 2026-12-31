@@ -1,4 +1,4 @@
-# X Video Downloader
+# M3U8 Pal
 
 A small Manifest V3 browser extension + local companion server. The
 extension collects playlist resource URLs on a page, keeps those matching

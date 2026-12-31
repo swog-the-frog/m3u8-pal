@@ -382,7 +382,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     global OUTPUT_DIR
 
-    parser = argparse.ArgumentParser(description="X Video Downloader companion server")
+    parser = argparse.ArgumentParser(description="M3U8 Pal companion server")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument(

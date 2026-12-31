@@ -3,11 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <style>
+      :root { color-scheme: dark; }
       body {
         width: 420px;
         margin: 0;
         font: 13px system-ui, sans-serif;
-        color: #111;
+        background: #0f1419;
+        color: #e5e7eb;
       }
       header {
         display: flex;
@@ -16,22 +18,23 @@
         padding: 10px 12px 6px;
       }
       h1 { font-size: 14px; margin: 0; }
-      #health { font-size: 12px; color: #555; }
-      #health.ok { color: #137333; }
-      #health.bad { color: #b3261e; }
+      #health { font-size: 12px; color: #9ca3af; }
+      #health.ok { color: #4ade80; }
+      #health.bad { color: #f87171; }
       #list {
         max-height: 320px;
         overflow-y: auto;
-        border-top: 1px solid #ddd;
+        border-top: 1px solid #263241;
       }
       .row {
         display: flex;
         gap: 8px;
         align-items: flex-start;
         padding: 8px 12px;
-        border-bottom: 1px solid #eee;
+        border-bottom: 1px solid #1c2532;
         cursor: pointer;
       }
+      .row:hover { background: #151d27; }
       video.thumb {
         width: 104px;
         height: 58px;
@@ -40,35 +43,51 @@
         background: #000;
         border-radius: 4px;
       }
+      .pick { accent-color: #38bdf8; }
       .meta { min-width: 0; }
       .url { word-break: break-all; font-size: 12px; }
-      .time { color: #666; font-size: 11px; margin-top: 2px; }
-      #empty { padding: 12px; color: #555; }
+      .time { color: #9ca3af; font-size: 11px; margin-top: 2px; }
+      #empty { padding: 12px; color: #9ca3af; }
       footer {
         display: flex;
         align-items: center;
         gap: 8px;
         padding: 10px 12px;
-        border-top: 1px solid #ddd;
+        border-top: 1px solid #263241;
       }
-      #send { margin-left: auto; }
-      button { cursor: pointer; }
+      button {
+        cursor: pointer;
+        background: #1f2937;
+        color: #e5e7eb;
+        border: 1px solid #374151;
+        border-radius: 6px;
+        padding: 5px 10px;
+      }
+      button:hover { background: #273449; }
+      #send {
+        margin-left: auto;
+        background: #0284c7;
+        border-color: #0284c7;
+        color: #fff;
+        font-weight: 600;
+      }
+      #send:hover { background: #0369a1; }
       button:disabled { cursor: default; opacity: 0.5; }
-      #jobs { border-top: 1px solid #ddd; }
+      #jobs { border-top: 1px solid #263241; }
       #jobs:empty { border-top: none; }
       .job {
         padding: 8px 12px;
-        border-bottom: 1px solid #eee;
+        border-bottom: 1px solid #1c2532;
         font-size: 12px;
       }
       .job .status { font-weight: 600; }
-      .job .error { color: #b3261e; white-space: pre-wrap; word-break: break-word; }
-      .job .file { color: #555; word-break: break-all; }
+      .job .error { color: #f87171; white-space: pre-wrap; word-break: break-word; }
+      .job .file { color: #9ca3af; word-break: break-all; }
     </style>
   </head>
   <body>
     <header>
-      <h1>Video Downloader</h1>
+      <h1>M3U8 Pal</h1>
       <span id="health">companion: checking…</span>
     </header>
     <div id="list"></div>
