@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "X Video Downloader",
+  "version": "0.1.0",
+  "description": "Match playlist resources on a page with a per-site regex, send chosen playlists to a local ffmpeg companion, and download the finished MP4s back through the browser.",
+  "permissions": ["storage", "downloads"],
+  "host_permissions": [
+    "https://x.com/*",
+    "http://127.0.0.1:8765/*",
+    "http://localhost:8765/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "X Video Downloader"
+  },
+  "options_page": "options.html",
+  "content_scripts": [
+    {
+      "matches": ["https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

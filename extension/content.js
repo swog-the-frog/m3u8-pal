@@ -1,0 +1,98 @@
+(() => {
+  const DEFAULT_RULES = [{ site: "x.com", pattern: "m3u8.*variant" }];
+
+  const state = {
+    regex: null,
+    pageUrl: location.href,
+    matches: new Map(), // url -> {url, firstSeen}
+    observer: null,
+    navTimer: null,
+  };
+
+  function ruleForHost(hostname, rules) {
+    const host = hostname.toLowerCase();
+    return rules.find((rule) => {
+      const site = String(rule.site || "").trim().toLowerCase();
+      return site && (host === site || host.endsWith("." + site));
+    });
+  }
+
+  function compileRule(rules) {
+    const rule = ruleForHost(location.hostname, rules || DEFAULT_RULES);
+    if (!rule) return null;
+    try {
+      return new RegExp(rule.pattern);
+    } catch {
+      return null;
+    }
+  }
+
+  function checkNavigation() {
+    if (location.href !== state.pageUrl) {
+      state.pageUrl = location.href;
+      state.matches.clear();
+    }
+  }
+
+  function addEntry(entry) {
+    if (!state.regex || !entry || !entry.name) return;
+    if (!state.regex.test(entry.name)) return;
+    if (!state.matches.has(entry.name)) {
+      state.matches.set(entry.name, { url: entry.name, firstSeen: Date.now() });
+    }
+  }
+
+  function startObserving(rules) {
+    state.regex = compileRule(rules);
+    if (state.observer) {
+      state.observer.disconnect();
+      state.observer = null;
+    }
+    state.matches.clear();
+    clearInterval(state.navTimer);
+    state.navTimer = null;
+    if (!state.regex) return;
+
+    try {
+      performance.setResourceTimingBufferSize(1000);
+    } catch {
+      // Older engines may not expose this; buffered entries still help.
+    }
+
+    // Entries already loaded before this script ran.
+    for (const entry of performance.getEntriesByType("resource")) {
+      addEntry(entry);
+    }
+
+    state.observer = new PerformanceObserver((list) => {
+      checkNavigation();
+      for (const entry of list.getEntries()) addEntry(entry);
+    });
+    state.observer.observe({ type: "resource", buffered: true });
+
+    // SPA navigations produce no resource entries of their own.
+    clearInterval(state.navTimer);
+    state.navTimer = setInterval(checkNavigation, 1000);
+  }
+
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (!message || message.type !== "listMatches") return false;
+    checkNavigation();
+    sendResponse({
+      pageUrl: location.href,
+      matches: [...state.matches.values()],
+    });
+    return false;
+  });
+
+  (async () => {
+    const stored = await chrome.storage.local.get({ rules: DEFAULT_RULES });
+    startObserving(stored.rules);
+  })();
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && changes.rules) {
+      startObserving(changes.rules.newValue || DEFAULT_RULES);
+    }
+  });
+})();

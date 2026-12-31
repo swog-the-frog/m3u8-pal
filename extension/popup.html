@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        width: 420px;
+        margin: 0;
+        font: 13px system-ui, sans-serif;
+        color: #111;
+      }
+      header {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        padding: 10px 12px 6px;
+      }
+      h1 { font-size: 14px; margin: 0; }
+      #health { font-size: 12px; color: #555; }
+      #health.ok { color: #137333; }
+      #health.bad { color: #b3261e; }
+      #list {
+        max-height: 320px;
+        overflow-y: auto;
+        border-top: 1px solid #ddd;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+        padding: 8px 12px;
+        border-bottom: 1px solid #eee;
+      }
+      .thumb {
+        width: 104px;
+        height: 58px;
+        flex: 0 0 auto;
+        object-fit: cover;
+        background: #222;
+        border-radius: 4px;
+        color: #ccc;
+        font-size: 10px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+      }
+      img.thumb.loaded { background: none; }
+      .meta { min-width: 0; }
+      .url { word-break: break-all; font-size: 12px; }
+      .time { color: #666; font-size: 11px; margin-top: 2px; }
+      #empty { padding: 12px; color: #555; }
+      footer {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 12px;
+        border-top: 1px solid #ddd;
+      }
+      #send { margin-left: auto; }
+      button { cursor: pointer; }
+      button:disabled { cursor: default; opacity: 0.5; }
+      #jobs { border-top: 1px solid #ddd; }
+      #jobs:empty { border-top: none; }
+      .job {
+        padding: 8px 12px;
+        border-bottom: 1px solid #eee;
+        font-size: 12px;
+      }
+      .job .status { font-weight: 600; }
+      .job .error { color: #b3261e; white-space: pre-wrap; word-break: break-word; }
+      .job .file { color: #555; word-break: break-all; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Video Downloader</h1>
+      <span id="health">companion: checking…</span>
+    </header>
+    <div id="list"></div>
+    <div id="empty">No matches on this page yet. Play a video, then reopen this popup.</div>
+    <section id="jobs" aria-live="polite"></section>
+    <footer>
+      <span id="selectedCount">0 selected</span>
+      <button id="send" disabled>Send selected</button>
+    </footer>
+    <script src="popup.js"></script>
+  </body>
+</html>

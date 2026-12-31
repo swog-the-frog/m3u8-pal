@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body { font: 14px system-ui, sans-serif; margin: 24px; max-width: 640px; }
+      h1 { font-size: 18px; }
+      table { border-collapse: collapse; width: 100%; margin-bottom: 8px; }
+      th, td { text-align: left; padding: 4px 6px 4px 0; }
+      input { width: 100%; box-sizing: border-box; padding: 5px; }
+      label { display: block; margin: 16px 0 4px; font-weight: 600; }
+      #status { margin-left: 10px; color: #137333; }
+      #status.error { color: #b3261e; }
+      .hint { color: #555; font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <h1>Video Downloader options</h1>
+
+    <label>Per-site regex rules</label>
+    <p class="hint">
+      A content script runs on HTTPS pages; only pages whose hostname matches a
+      site below are captured. Resource URLs matching that site's regex are
+      listed in the popup.
+    </p>
+    <table>
+      <thead>
+        <tr><th>Site hostname</th><th>Regex against resource URL</th><th></th></tr>
+      </thead>
+      <tbody id="rules"></tbody>
+    </table>
+    <button id="addRule" type="button">Add rule</button>
+
+    <label for="companionUrl">Companion base URL</label>
+    <input id="companionUrl" type="url" placeholder="http://127.0.0.1:8765" />
+
+    <p>
+      <button id="save" type="button">Save</button>
+      <span id="status" role="status"></span>
+    </p>
+
+    <script src="options.js"></script>
+  </body>
+</html>

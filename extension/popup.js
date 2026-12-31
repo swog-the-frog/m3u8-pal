@@ -1,0 +1,252 @@
+const DEFAULT_COMPANION = "http://127.0.0.1:8765";
+
+const healthEl = document.getElementById("health");
+const listEl = document.getElementById("list");
+const emptyEl = document.getElementById("empty");
+const jobsEl = document.getElementById("jobs");
+const sendBtn = document.getElementById("send");
+const selectedCountEl = document.getElementById("selectedCount");
+
+let companionBase = DEFAULT_COMPANION;
+const jobs = new Map(); // id -> job UI state
+
+function truncateMiddle(text, max = 76) {
+  if (text.length <= max) return text;
+  const half = Math.floor((max - 3) / 2);
+  return text.slice(0, half) + "…" + text.slice(-half);
+}
+
+function updateSendState() {
+  const count = listEl.querySelectorAll(".pick:checked").length;
+  selectedCountEl.textContent = `${count} selected`;
+  sendBtn.disabled = count === 0;
+}
+
+async function checkHealth() {
+  try {
+    const res = await fetch(`${companionBase}/health`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    healthEl.textContent = "companion: connected";
+    healthEl.className = "ok";
+  } catch {
+    healthEl.textContent = "companion: unreachable";
+    healthEl.className = "bad";
+  }
+}
+
+/** Lazily fetch a video-frame thumbnail; failures leave the placeholder. */
+async function loadThumbnail(row, url) {
+  const img = row.querySelector("img.thumb");
+  if (!img || row.dataset.thumbRequested) return;
+  row.dataset.thumbRequested = "1";
+  try {
+    const res = await fetch(`${companionBase}/thumbnail`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    img.src = URL.createObjectURL(blob);
+    img.classList.add("loaded");
+    img.removeAttribute("aria-label");
+  } catch {
+    img.setAttribute("aria-label", "no preview");
+    // Placeholder text stays; the row can still be ticked and sent.
+  }
+}
+
+function renderMatches(matches) {
+  listEl.textContent = "";
+  emptyEl.style.display = matches.length ? "none" : "";
+
+  const thumbObserver = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) {
+        loadThumbnail(entry.target, entry.target.dataset.url);
+        thumbObserver.unobserve(entry.target);
+      }
+    }
+  });
+
+  for (const match of matches) {
+    const row = document.createElement("div");
+    row.className = "row";
+    row.dataset.url = match.url;
+
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.className = "pick";
+    checkbox.addEventListener("change", updateSendState);
+
+    const img = document.createElement("img");
+    img.className = "thumb";
+    img.alt = "";
+    img.setAttribute("aria-label", "loading preview…");
+
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    const urlEl = document.createElement("div");
+    urlEl.className = "url";
+    urlEl.textContent = truncateMiddle(match.url);
+    urlEl.title = match.url;
+    const timeEl = document.createElement("div");
+    timeEl.className = "time";
+    timeEl.textContent = new Date(match.firstSeen).toLocaleTimeString();
+    meta.append(urlEl, timeEl);
+
+    row.append(checkbox, img, meta);
+    listEl.appendChild(row);
+    thumbObserver.observe(row);
+  }
+  updateSendState();
+}
+
+async function getMatchesFromActiveTab() {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!tab || tab.id == null) return [];
+  try {
+    const response = await chrome.tabs.sendMessage(tab.id, { type: "listMatches" });
+    return response?.matches || [];
+  } catch {
+    return [];
+  }
+}
+
+function createJobRow(url) {
+  const el = document.createElement("div");
+  el.className = "job";
+
+  const statusEl = document.createElement("div");
+  statusEl.className = "status";
+  statusEl.textContent = "queued…";
+
+  const urlEl = document.createElement("div");
+  urlEl.className = "file";
+  urlEl.textContent = truncateMiddle(url);
+  urlEl.title = url;
+
+  const errorEl = document.createElement("div");
+  errorEl.className = "error";
+
+  const downloadBtn = document.createElement("button");
+  downloadBtn.textContent = "Download…";
+  downloadBtn.style.display = "none";
+
+  el.append(statusEl, urlEl, errorEl, downloadBtn);
+  jobsEl.prepend(el);
+  return { el, statusEl, errorEl, downloadBtn, timer: null, file: null, url };
+}
+
+function watchDownload(job, downloadId) {
+  const listener = (delta) => {
+    if (delta.id !== downloadId || !delta.state) return;
+    if (delta.state.current === "complete") {
+      chrome.downloads.onChanged.removeListener(listener);
+      job.statusEl.textContent = "downloaded";
+      job.downloadBtn.disabled = true;
+      job.downloadBtn.textContent = "Downloaded";
+    } else if (delta.state.current === "interrupted") {
+      chrome.downloads.onChanged.removeListener(listener);
+      job.statusEl.textContent = "download interrupted — you can try again";
+      job.downloadBtn.disabled = false;
+    }
+  };
+  chrome.downloads.onChanged.addListener(listener);
+}
+
+function startBrowserDownload(job) {
+  job.downloadBtn.disabled = true;
+  job.statusEl.textContent = "downloading…";
+  chrome.downloads.download(
+    {
+      url: `${companionBase}/jobs/${job.id}/file`,
+      filename: job.file || "video.mp4",
+      saveAs: true,
+    },
+    (downloadId) => {
+      if (chrome.runtime.lastError || downloadId == null) {
+        job.statusEl.textContent = "download could not start";
+        job.errorEl.textContent = chrome.runtime.lastError?.message || "";
+        job.downloadBtn.disabled = false;
+        return;
+      }
+      watchDownload(job, downloadId);
+    },
+  );
+}
+
+function pollJob(job) {
+  const tick = async () => {
+    try {
+      const res = await fetch(`${companionBase}/jobs/${job.id}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      job.file = data.file;
+
+      if (data.downloaded) {
+        job.statusEl.textContent = "downloaded (server copy deleted)";
+        job.downloadBtn.disabled = true;
+        job.downloadBtn.textContent = "Downloaded";
+        job.downloadBtn.style.display = "";
+        clearInterval(job.timer);
+      } else if (data.status === "done") {
+        job.statusEl.textContent = "done";
+        job.downloadBtn.disabled = false;
+        job.downloadBtn.style.display = "";
+        clearInterval(job.timer);
+      } else if (data.status === "failed") {
+        job.statusEl.textContent = "failed";
+        job.errorEl.textContent = data.error || "";
+        clearInterval(job.timer);
+      } else {
+        job.statusEl.textContent = "running…";
+      }
+    } catch (err) {
+      job.statusEl.textContent = "companion unreachable while polling";
+      job.errorEl.textContent = err.message || String(err);
+      clearInterval(job.timer);
+    }
+  };
+
+  tick();
+  job.timer = setInterval(tick, 2000);
+}
+
+async function sendSelected() {
+  const urls = [...listEl.querySelectorAll(".pick:checked")].map(
+    (input) => input.closest(".row").dataset.url,
+  );
+  sendBtn.disabled = true;
+
+  for (const url of urls) {
+    const job = createJobRow(url);
+    try {
+      const res = await fetch(`${companionBase}/download`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      job.id = data.id;
+      jobs.set(data.id, job);
+      job.downloadBtn.addEventListener("click", () => startBrowserDownload(job));
+      pollJob(job);
+    } catch (err) {
+      job.statusEl.textContent = "could not send to companion";
+      job.errorEl.textContent = err.message || String(err);
+    }
+  }
+  updateSendState();
+}
+
+sendBtn.addEventListener("click", sendSelected);
+
+(async () => {
+  const stored = await chrome.storage.local.get({ companionUrl: DEFAULT_COMPANION });
+  companionBase = String(stored.companionUrl || DEFAULT_COMPANION).replace(/\/+$/, "");
+  await checkHealth();
+  const matches = await getMatchesFromActiveTab();
+  renderMatches(matches);
+})();

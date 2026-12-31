@@ -1,0 +1,49 @@
+# X Video Downloader
+
+A small Manifest V3 browser extension + local companion server. The
+extension collects playlist resource URLs on a page, keeps those matching
+a per-site regex (default for `x.com`: `m3u8.*variant`), and lets you pick
+which ones to send to the companion. The companion runs
+`ffmpeg -i <playlist> -c copy out.mp4`, stages the MP4 on disk, serves a
+lazily generated video-frame thumbnail for each popup row, and — when you
+download the finished file back through the extension — deletes its
+staged copy.
+
+Personal weekend project; local sandbox use only. See
+`x-video-downloader-extension-plan.md` for the original plan.
+
+## Requirements
+
+- Python 3 (companion uses only the standard library)
+- `ffmpeg` on the server's `PATH`
+- Chromium-based browser (Chrome/Edge/Brave), developer mode for unpacked load
+
+## Run the companion
+
+```bash
+python3 companion/server.py
+# listening on http://127.0.0.1:8765, staging finished MP4s in ~/Videos/X
+# optional: --host, --port, --output-dir
+```
+
+## Load the extension
+
+1. Start the companion above.
+2. Open `chrome://extensions`, enable **Developer mode**.
+3. **Load unpacked** and select the `extension/` directory.
+4. (Optional) open the extension's **Options** to edit per-site regex
+   rules or the companion URL (default `http://127.0.0.1:8765`).
+
+## Use
+
+1. Play a video on X (or any HTTPS site with a rule configured).
+2. Open the extension popup. Rows for matched playlists appear with a
+   lazily generated thumbnail (generated only when the popup opens and
+   the row is visible), the URL, and the time it was first seen.
+3. Tick the playlist(s) you want and click **Send selected**.
+4. When a job shows `done`, click **Download…**. The browser asks where
+   to save the MP4; once the transfer completes, the server deletes its
+   staged copy.
+
+If X changes its playlist URL shapes, update the `x.com` regex in
+Options — no code change needed.
