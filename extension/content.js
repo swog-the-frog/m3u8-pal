@@ -1,5 +1,5 @@
 (() => {
-  const DEFAULT_RULES = [{ site: "x.com", pattern: "m3u8.*variant" }];
+  const DEFAULT_RULES = [{ site: "x.com", pattern: "/pl/[^/]+\\.m3u8" }];
 
   const state = {
     regex: null,

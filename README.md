@@ -2,11 +2,14 @@
 
 A small Manifest V3 browser extension + local companion server. The
 extension collects playlist resource URLs on a page, keeps those matching
-a per-site regex (default for `x.com`: `m3u8.*variant`), and lets you pick
-which ones to send to the companion. Popup rows show a lazily started
-native looping video preview where the browser supports HLS playback
-(e.g. Edge/Chromium 142+). The companion runs
-`ffmpeg -i <playlist> -c copy out.mp4`, stages the MP4 on disk, and —
+a per-site regex (default for `x.com`: the master-playlist pattern
+`/pl/[^/]+\.m3u8`), and lets you pick which ones to send to the
+companion. Popup rows show a lazily started native looping video preview
+where the browser supports HLS playback (e.g. Edge/Chromium 142+). For
+master playlists the companion selects the highest-bandwidth variant
+and its highest-bitrate audio rendition and muxes them with
+`ffmpeg -c copy`; other playlists are copied directly. It stages the
+MP4 on disk, and —
 when you download the finished file back through the extension — deletes
 its staged copy.
 

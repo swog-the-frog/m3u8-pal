@@ -1,6 +1,10 @@
 """Hermetic companion tests using the stub ffmpeg in tests/fakes."""
 
+import threading
 import time
+from contextlib import contextmanager
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
@@ -20,6 +24,27 @@ def _ffmpeg_calls(server):
     if not server.log_file.exists():
         return ""
     return server.log_file.read_text(encoding="utf-8")
+
+
+class _QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, *args):  # silence per-request logging
+        pass
+
+
+@contextmanager
+def _served_directory(directory):
+    handler = partial(_QuietHandler, directory=str(directory))
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(
+        target=lambda: httpd.serve_forever(poll_interval=0.05), daemon=True
+    )
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{httpd.server_address[1]}"
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=5)
 
 
 # --- health / routing / CORS -------------------------------------------------
@@ -137,6 +162,47 @@ def test_download_without_ffmpeg_fails_job(server, tmp_path, monkeypatch):
     job = server.client.wait_for_job(job_id)
     assert job["status"] == "failed"
     assert "ffmpeg not found" in job["error"]
+
+
+def test_master_playlist_selects_best_variant_and_audio(server, tmp_path):
+    (tmp_path / "master.m3u8").write_text(
+        "#EXTM3U\n"
+        '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-64000",NAME="Audio",URI="audio64.m3u8"\n'
+        '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-128000",NAME="Audio",URI="audio128.m3u8"\n'
+        '#EXT-X-STREAM-INF:BANDWIDTH=1000,RESOLUTION=640x360,AUDIO="audio-64000"\n'
+        "video-low.m3u8\n"
+        '#EXT-X-STREAM-INF:BANDWIDTH=2000,RESOLUTION=1280x720,AUDIO="audio-128000"\n'
+        "video-hd.m3u8\n",
+        encoding="utf-8",
+    )
+    with _served_directory(tmp_path) as base:
+        job_id = _download(server, f"{base}/master.m3u8?tag=29")
+        job = server.client.wait_for_job(job_id)
+    assert job["status"] == "done"
+
+    calls = _ffmpeg_calls(server)
+    # Highest-bandwidth variant, its 128k rendition, master's signed
+    # query propagated to both resolved rendition URLs.
+    assert f"-i {base}/video-hd.m3u8?tag=29" in calls
+    assert f"-i {base}/audio128.m3u8?tag=29" in calls
+    assert "-map 0:v:0" in calls
+    assert "-map 1:a:0" in calls
+    assert "video-low.m3u8" not in calls
+    assert "audio64.m3u8" not in calls
+
+
+def test_media_playlist_uses_single_input(server, tmp_path):
+    (tmp_path / "media.m3u8").write_text(
+        "#EXTM3U\n#EXTINF:3,\nseg.ts\n", encoding="utf-8"
+    )
+    with _served_directory(tmp_path) as base:
+        job_id = _download(server, f"{base}/media.m3u8")
+        job = server.client.wait_for_job(job_id)
+    assert job["status"] == "done"
+
+    calls = _ffmpeg_calls(server)
+    assert calls.count(" -i ") == 1
+    assert "-map" not in calls
 
 
 def test_file_not_available_while_running(server):

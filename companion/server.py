@@ -8,6 +8,7 @@ Local sandbox only: no auth, no URL allowlists (see plan assumptions).
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import threading
@@ -15,7 +16,8 @@ import uuid
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse, urlunsplit
+from urllib.request import Request, urlopen
 
 JOBS = {}            # id -> job dict (internal keys are prefixed with "_")
 THUMB_CACHE = {}     # sha256(url) hex -> JPEG bytes
@@ -39,11 +41,131 @@ def _public_job(job):
     }
 
 
+_PLAYLIST_ATTRS_RE = re.compile(r'([A-Za-z0-9-]+)=("[^"]*"|[^,]*)')
+
+
+def _parse_playlist_attrs(text):
+    attrs = {}
+    for key, value in _PLAYLIST_ATTRS_RE.findall(text):
+        if len(value) >= 2 and value.startswith('"') and value.endswith('"'):
+            value = value[1:-1]
+        attrs[key.upper()] = value.strip()
+    return attrs
+
+
+def _int_attr(attrs, *keys):
+    for key in keys:
+        try:
+            return int(attrs[key])
+        except (KeyError, TypeError, ValueError):
+            continue
+    return 0
+
+
+def _rendition_score(attrs):
+    """Rank audio renditions: explicit BANDWIDTH, else trailing number
+    in GROUP-ID/NAME (X uses groups like "audio-128000")."""
+    bandwidth = _int_attr(attrs, "BANDWIDTH")
+    if bandwidth:
+        return bandwidth
+    best = 0
+    for key in ("GROUP-ID", "NAME"):
+        match = re.search(r"(\d+)$", attrs.get(key, ""))
+        if match:
+            best = max(best, int(match.group(1)))
+    return best
+
+
+def _resolve_url(base_url, uri):
+    resolved = urljoin(base_url, uri)
+    parsed = urlparse(resolved)
+    base_query = urlparse(base_url).query
+    if not parsed.query and base_query:
+        # Rendition URIs are usually unsigned paths; carry over the
+        # master's signed query (e.g. X's tag/tp parameters).
+        resolved = urlunsplit(
+            (parsed.scheme, parsed.netloc, parsed.path, base_query, parsed.fragment)
+        )
+    return resolved
+
+
+def _fetch_playlist_text(url):
+    request = Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urlopen(request, timeout=15) as resp:
+        data = resp.read(2_000_001)
+    if len(data) > 2_000_000:
+        raise ValueError("playlist is larger than 2 MB")
+    return data.decode("utf-8", "replace")
+
+
+def _resolve_download_inputs(url):
+    """Return ffmpeg input URLs for a download URL.
+
+    Master playlists resolve to [best variant, best audio rendition]
+    (audio as a separate input -- the variant playlist is video-only on
+    X). Anything else (media playlists, direct files, fetch/parse
+    failures) falls back to [url] unchanged.
+    """
+    if not urlparse(url).path.lower().endswith(".m3u8"):
+        return [url]
+    try:
+        lines = _fetch_playlist_text(url).splitlines()
+    except Exception:
+        return [url]
+
+    audio_by_group = {}
+    variants = []
+    for index, raw_line in enumerate(lines):
+        line = raw_line.strip()
+        if line.startswith("#EXT-X-MEDIA:"):
+            attrs = _parse_playlist_attrs(line[len("#EXT-X-MEDIA:"):])
+            if attrs.get("TYPE", "").upper() == "AUDIO" and attrs.get("URI"):
+                group = attrs.get("GROUP-ID", "")
+                audio_by_group.setdefault(group, []).append(attrs)
+        elif line.startswith("#EXT-X-STREAM-INF:"):
+            attrs = _parse_playlist_attrs(line[len("#EXT-X-STREAM-INF:"):])
+            uri = ""
+            for following in lines[index + 1:]:
+                following = following.strip()
+                if not following:
+                    continue
+                if following.startswith("#"):
+                    break
+                uri = following
+                break
+            if uri:
+                bandwidth = _int_attr(attrs, "BANDWIDTH", "AVERAGE-BANDWIDTH")
+                variants.append((bandwidth, uri, attrs))
+
+    if not variants:
+        return [url]
+
+    _, variant_uri, variant_attrs = max(variants, key=lambda item: item[0])
+    video_url = _resolve_url(url, variant_uri)
+
+    candidates = audio_by_group.get(variant_attrs.get("AUDIO", ""), [])
+    if not candidates:
+        return [video_url]
+    audio_attrs = max(candidates, key=_rendition_score)
+    return [video_url, _resolve_url(url, audio_attrs["URI"])]
+
+
 def _run_download(job_id, url, tmp_path, final_path):
     try:
+        inputs = _resolve_download_inputs(url)
+    except Exception:
+        inputs = [url]
+
+    command = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"]
+    for input_url in inputs:
+        command.extend(["-i", input_url])
+    if len(inputs) > 1:
+        command.extend(["-map", "0:v:0", "-map", "1:a:0"])
+    command.extend(["-c", "copy", "-f", "mp4", str(tmp_path)])
+
+    try:
         proc = subprocess.run(
-            ["ffmpeg", "-hide_banner", "-loglevel", "error",
-             "-y", "-i", url, "-c", "copy", "-f", "mp4", str(tmp_path)],
+            command,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -76,9 +198,11 @@ def _generate_thumbnail(url):
     last_error = "could not generate thumbnail"
     for seek in ("5", "0"):
         try:
+            # -ss after -i (output seek): input-seeking a master playlist
+            # with separate audio renditions can produce no video frames.
             proc = subprocess.run(
                 ["ffmpeg", "-hide_banner", "-loglevel", "error",
-                 "-ss", seek, "-i", url,
+                 "-i", url, "-ss", seek,
                  "-frames:v", "1", "-vf", "scale=320:-2",
                  "-q:v", "3", "-f", "image2", "pipe:1"],
                 stdout=subprocess.PIPE,

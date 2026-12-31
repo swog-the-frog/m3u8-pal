@@ -1,4 +1,4 @@
-const DEFAULT_RULES = [{ site: "x.com", pattern: "m3u8.*variant" }];
+const DEFAULT_RULES = [{ site: "x.com", pattern: "/pl/[^/]+\\.m3u8" }];
 const DEFAULT_COMPANION = "http://127.0.0.1:8765";
 
 const rulesEl = document.getElementById("rules");
@@ -34,7 +34,7 @@ function addRuleRow(rule = { site: "", pattern: "" }) {
   const patternTd = document.createElement("td");
   const patternInput = document.createElement("input");
   patternInput.className = "pattern";
-  patternInput.placeholder = "m3u8.*variant";
+  patternInput.placeholder = "/pl/[^/]+\\.m3u8";
   patternInput.value = rule.pattern || "";
   patternTd.appendChild(patternInput);
 
