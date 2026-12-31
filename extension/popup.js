@@ -251,9 +251,15 @@ function createJobRow(url) {
   downloadBtn.textContent = "Download…";
   downloadBtn.style.display = "none";
 
-  el.append(statusEl, urlEl, errorEl, downloadBtn);
+  const cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.className = "cancelBtn";
+  cancelBtn.textContent = "Cancel";
+  cancelBtn.title = "Cancel this job and delete any file on the companion";
+
+  el.append(statusEl, urlEl, errorEl, downloadBtn, cancelBtn);
   jobsEl.prepend(el);
-  return { el, statusEl, errorEl, downloadBtn, timer: null, file: null, url };
+  return { el, statusEl, errorEl, downloadBtn, cancelBtn, timer: null, file: null, url };
 }
 
 function watchDownload(job, downloadId) {
@@ -293,6 +299,24 @@ function startBrowserDownload(job) {
   );
 }
 
+async function cancelJob(job) {
+  job.cancelBtn.disabled = true;
+  job.statusEl.textContent = "cancelling…";
+  job.errorEl.textContent = "";
+  try {
+    const res = await fetch(`${companionBase}/jobs/${job.id}/cancel`, {
+      method: "POST",
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    // The companion has stopped the job and deleted any staged file.
+    job.el.remove();
+  } catch (err) {
+    job.statusEl.textContent = "cancel failed";
+    job.errorEl.textContent = err.message || String(err);
+    job.cancelBtn.disabled = false;
+  }
+}
+
 function pollJob(job) {
   const tick = async () => {
     try {
@@ -313,6 +337,7 @@ function pollJob(job) {
       } else if (data.status === "failed") {
         job.statusEl.textContent = "failed";
         job.errorEl.textContent = data.error || "";
+        job.cancelBtn.textContent = "Remove";
         clearInterval(job.timer);
       } else {
         job.statusEl.textContent = "running…";
@@ -347,6 +372,7 @@ async function sendSelected() {
       job.id = data.id;
       jobs.set(data.id, job);
       job.downloadBtn.addEventListener("click", () => startBrowserDownload(job));
+      job.cancelBtn.addEventListener("click", () => cancelJob(job));
       pollJob(job);
     } catch (err) {
       job.statusEl.textContent = "could not send to companion";

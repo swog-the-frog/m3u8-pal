@@ -89,7 +89,7 @@ class Client:
             resp = self.get(f"/jobs/{job_id}")
             assert resp.status == 200, (resp.status, resp.body)
             job = resp.json()
-            if job["status"] in ("done", "failed"):
+            if job["status"] in ("done", "failed", "cancelled"):
                 return job
             time.sleep(0.05)
         raise AssertionError(f"job {job_id} did not finish within {timeout}s")

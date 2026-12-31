@@ -214,6 +214,58 @@ def test_file_not_available_while_running(server):
     assert server.client.wait_for_job(job_id)["status"] == "done"
 
 
+# --- cancellation -------------------------------------------------------------------
+
+
+def test_cancel_running_job(server):
+    job_id = _download(server, SLOW_URL)
+    resp = server.client.post(f"/jobs/{job_id}/cancel")
+    assert resp.status == 202, (resp.status, resp.body)
+
+    job = server.client.wait_for_job(job_id)
+    assert job["status"] == "cancelled"
+    # No video (staged or partial) remains on the companion.
+    assert list(server.staging_dir.iterdir()) == []
+    assert server.client.get(f"/jobs/{job_id}/file").status == 404
+
+
+def test_cancel_done_job_deletes_staged_file(server):
+    job_id = _download(server, GOOD_URL)
+    job = server.client.wait_for_job(job_id)
+    assert job["status"] == "done"
+    staged = server.staging_dir / job["file"]
+    assert staged.exists()
+
+    resp = server.client.post(f"/jobs/{job_id}/cancel")
+    assert resp.status == 200, (resp.status, resp.body)
+    assert resp.json()["status"] == "cancelled"
+
+    assert not staged.exists()
+    assert list(server.staging_dir.iterdir()) == []
+    assert server.client.get(f"/jobs/{job_id}/file").status == 404
+
+    # Cancelling again is idempotent.
+    resp = server.client.post(f"/jobs/{job_id}/cancel")
+    assert resp.status == 200
+    assert resp.json()["status"] == "cancelled"
+
+
+def test_cancel_failed_job_is_noop(server):
+    job_id = _download(server, BAD_URL)
+    job = server.client.wait_for_job(job_id)
+    assert job["status"] == "failed"
+
+    resp = server.client.post(f"/jobs/{job_id}/cancel")
+    assert resp.status == 200
+    assert resp.json()["status"] == "failed"
+    assert list(server.staging_dir.iterdir()) == []
+
+
+def test_cancel_unknown_job_404(server):
+    resp = server.client.post("/jobs/nope/cancel")
+    assert resp.status == 404
+
+
 # --- thumbnails -------------------------------------------------------------------
 
 

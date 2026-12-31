@@ -150,11 +150,66 @@ def _resolve_download_inputs(url):
     return [video_url, _resolve_url(url, audio_attrs["URI"])]
 
 
+def _job_field(job_id, field, default=None):
+    with LOCK:
+        job = JOBS.get(job_id)
+        return job.get(field, default) if job else default
+
+
+def _discard_job_files(job):
+    path = job.get("_path")
+    if not path:
+        return
+    path.unlink(missing_ok=True)
+    path.with_name(path.stem + ".part.mp4").unlink(missing_ok=True)
+
+
+def _cancel_job(job_id):
+    """Cancel a job so no video remains on the companion.
+
+    Running jobs are terminated (their worker deletes partial files);
+    finished-but-not-yet-retrieved jobs have their staged file deleted
+    here. Already-failed/downloaded jobs just have any leftovers swept.
+    Returns (http_status, response_dict).
+    """
+    proc = None
+    with LOCK:
+        job = JOBS.get(job_id)
+        if job is None:
+            return 404, {"error": "unknown job"}
+        status = job["status"]
+        proc = job.get("_proc")
+        if status == "running":
+            job["_cancel_requested"] = True
+        elif status == "done" and not job["downloaded"]:
+            job["_cancel_requested"] = True
+            _discard_job_files(job)
+            job["status"] = "cancelled"
+            job["file"] = None
+            job["error"] = "cancelled by user"
+        else:
+            _discard_job_files(job)
+        view = _public_job(job)
+
+    if proc is not None and status == "running":
+        try:
+            proc.terminate()
+        except (ProcessLookupError, OSError):
+            pass
+    return (202 if status == "running" else 200), view
+
+
 def _run_download(job_id, url, tmp_path, final_path):
     try:
         inputs = _resolve_download_inputs(url)
     except Exception:
         inputs = [url]
+
+    if _job_field(job_id, "_cancel_requested", False):
+        tmp_path.unlink(missing_ok=True)
+        final_path.unlink(missing_ok=True)
+        _set_job(job_id, status="cancelled", error="cancelled by user", file=None)
+        return
 
     command = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"]
     for input_url in inputs:
@@ -164,7 +219,7 @@ def _run_download(job_id, url, tmp_path, final_path):
     command.extend(["-c", "copy", "-f", "mp4", str(tmp_path)])
 
     try:
-        proc = subprocess.run(
+        proc = subprocess.Popen(
             command,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -177,9 +232,31 @@ def _run_download(job_id, url, tmp_path, final_path):
         _set_job(job_id, status="failed", error=str(exc))
         return
 
+    _set_job(job_id, _proc=proc)
+    if _job_field(job_id, "_cancel_requested", False):
+        proc.terminate()
+    try:
+        _stdout, stderr = proc.communicate()
+    except Exception as exc:
+        if _job_field(job_id, "_cancel_requested", False):
+            tmp_path.unlink(missing_ok=True)
+            final_path.unlink(missing_ok=True)
+            _set_job(job_id, status="cancelled", error="cancelled by user", file=None)
+        else:
+            _set_job(job_id, status="failed", error=str(exc))
+        return
+    finally:
+        _set_job(job_id, _proc=None)
+
+    if _job_field(job_id, "_cancel_requested", False):
+        tmp_path.unlink(missing_ok=True)
+        final_path.unlink(missing_ok=True)
+        _set_job(job_id, status="cancelled", error="cancelled by user", file=None)
+        return
+
     if proc.returncode != 0:
         tmp_path.unlink(missing_ok=True)
-        error = proc.stderr.strip()[-2000:] or f"ffmpeg exited {proc.returncode}"
+        error = (stderr or "").strip()[-2000:] or f"ffmpeg exited {proc.returncode}"
         _set_job(job_id, status="failed", error=error)
         return
 
@@ -310,6 +387,8 @@ class Handler(BaseHTTPRequestHandler):
                 "error": None,
                 "downloaded": False,
                 "_path": final_path,
+                "_proc": None,
+                "_cancel_requested": False,
             }
             with LOCK:
                 JOBS[job_id] = job
@@ -320,6 +399,12 @@ class Handler(BaseHTTPRequestHandler):
                 daemon=True,
             ).start()
             self._json(202, {"id": job_id})
+            return
+
+        parts = [p for p in path.split("/") if p]
+        if len(parts) == 3 and parts[0] == "jobs" and parts[2] == "cancel":
+            status, payload = _cancel_job(parts[1])
+            self._json(status, payload)
             return
 
         if path == "/thumbnail":
