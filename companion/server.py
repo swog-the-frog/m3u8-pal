@@ -43,7 +43,7 @@ def _run_download(job_id, url, tmp_path, final_path):
     try:
         proc = subprocess.run(
             ["ffmpeg", "-hide_banner", "-loglevel", "error",
-             "-y", "-i", url, "-c", "copy", str(tmp_path)],
+             "-y", "-i", url, "-c", "copy", "-f", "mp4", str(tmp_path)],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -174,7 +174,9 @@ class Handler(BaseHTTPRequestHandler):
             stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
             short_hash = hashlib.sha256(url.encode("utf-8")).hexdigest()[:8]
             final_path = OUTPUT_DIR / f"{stamp}-{short_hash}.mp4"
-            tmp_path = final_path.with_name(final_path.name + ".part")
+            # Keep the .mp4 extension on the temp file: ffmpeg infers the
+            # muxer from the output filename ("....mp4.part" fails).
+            tmp_path = final_path.with_name(final_path.stem + ".part.mp4")
 
             job = {
                 "id": job_id,
