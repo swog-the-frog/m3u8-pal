@@ -77,6 +77,14 @@ function renderMatches(matches) {
     checkbox.type = "checkbox";
     checkbox.className = "pick";
     checkbox.addEventListener("change", updateSendState);
+    // Clicking anywhere else on the row toggles the checkbox too.
+    // (Clicks on the checkbox itself are handled natively above.)
+    row.addEventListener("click", (event) => {
+      if (event.target !== checkbox) {
+        event.preventDefault();
+        checkbox.click();
+      }
+    });
 
     const video = document.createElement("video");
     video.className = "thumb";
