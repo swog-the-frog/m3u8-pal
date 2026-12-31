@@ -82,14 +82,26 @@
       #jobs { border-top: 1px solid #263241; }
       #jobs:empty { border-top: none; }
       .job {
-        padding: 8px 12px;
+        position: relative;
+        padding: 8px 32px 8px 12px;
         border-bottom: 1px solid #1c2532;
         font-size: 12px;
       }
       .job .status { font-weight: 600; }
       .job .error { color: #f87171; white-space: pre-wrap; word-break: break-word; }
       .job .file { color: #9ca3af; word-break: break-all; }
-      .job .cancelBtn { margin-left: 6px; padding: 2px 7px; font-size: 11px; }
+      .job .cancelBtn {
+        position: absolute;
+        top: 4px;
+        right: 6px;
+        padding: 1px 5px;
+        font-size: 14px;
+        line-height: 1;
+        background: transparent;
+        border: none;
+        color: #9ca3af;
+      }
+      .job .cancelBtn:hover { background: transparent; color: #f87171; }
     </style>
   </head>
   <body>

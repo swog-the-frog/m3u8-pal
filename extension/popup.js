@@ -254,8 +254,9 @@ function createJobRow(url) {
   const cancelBtn = document.createElement("button");
   cancelBtn.type = "button";
   cancelBtn.className = "cancelBtn";
-  cancelBtn.textContent = "Cancel";
+  cancelBtn.textContent = "×";
   cancelBtn.title = "Cancel this job and delete any file on the companion";
+  cancelBtn.setAttribute("aria-label", "Cancel job");
 
   el.append(statusEl, urlEl, errorEl, downloadBtn, cancelBtn);
   jobsEl.prepend(el);
@@ -337,7 +338,8 @@ function pollJob(job) {
       } else if (data.status === "failed") {
         job.statusEl.textContent = "failed";
         job.errorEl.textContent = data.error || "";
-        job.cancelBtn.textContent = "Remove";
+        job.cancelBtn.title = "Remove this job row";
+        job.cancelBtn.setAttribute("aria-label", "Remove job row");
         clearInterval(job.timer);
       } else {
         job.statusEl.textContent = "running…";
