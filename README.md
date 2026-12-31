@@ -47,3 +47,16 @@ python3 companion/server.py
 
 If X changes its playlist URL shapes, update the `x.com` regex in
 Options — no code change needed.
+
+## Tests
+
+```bash
+uv sync
+uv run pytest
+```
+
+The suite in `tests/` exercises the companion with a stub `ffmpeg`
+(fast, hermetic), plus one real-`ffmpeg` end-to-end test that skips
+automatically when `ffmpeg`/`ffprobe` are not on `PATH`. For a manual
+interactive test against a real playlist URL, use
+`scripts/test-server.sh`.
