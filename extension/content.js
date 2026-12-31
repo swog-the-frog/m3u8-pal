@@ -1,6 +1,14 @@
 (() => {
   const DEFAULT_RULES = [{ site: "x.com", pattern: "/pl/[^/]+\\.m3u8" }];
 
+  // Enlarge the resource-timing buffer before anything loads, so early
+  // entries are less likely to be evicted before observing starts.
+  try {
+    performance.setResourceTimingBufferSize(1000);
+  } catch {
+    // Older engines may not expose this; buffered entries still help.
+  }
+
   const state = {
     regex: null,
     pageUrl: location.href,
@@ -27,10 +35,21 @@
     }
   }
 
+  function notify(message) {
+    // Broadcast to extension pages (e.g. an open popup). Rejections just
+    // mean nobody is listening right now, which is fine.
+    try {
+      Promise.resolve(chrome.runtime.sendMessage(message)).catch(() => {});
+    } catch {
+      // No receiver / messaging unavailable.
+    }
+  }
+
   function checkNavigation() {
     if (location.href !== state.pageUrl) {
       state.pageUrl = location.href;
       state.matches.clear();
+      notify({ type: "matchesReset", pageUrl: location.href });
     }
   }
 
@@ -38,7 +57,9 @@
     if (!state.regex || !entry || !entry.name) return;
     if (!state.regex.test(entry.name)) return;
     if (!state.matches.has(entry.name)) {
-      state.matches.set(entry.name, { url: entry.name, firstSeen: Date.now() });
+      const match = { url: entry.name, firstSeen: Date.now() };
+      state.matches.set(entry.name, match);
+      notify({ type: "matchAdded", match });
     }
   }
 
@@ -49,6 +70,7 @@
       state.observer = null;
     }
     state.matches.clear();
+    notify({ type: "matchesReset", pageUrl: location.href });
     clearInterval(state.navTimer);
     state.navTimer = null;
     if (!state.regex) return;

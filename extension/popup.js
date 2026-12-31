@@ -9,6 +9,10 @@ const selectedCountEl = document.getElementById("selectedCount");
 
 let companionBase = DEFAULT_COMPANION;
 const jobs = new Map(); // id -> job UI state
+let activeTabId = null;
+let knownPageUrl = null;
+const seenUrls = new Set();
+let previewObserver = null;
 
 function truncateMiddle(text, max = 76) {
   if (text.length <= max) return text;
@@ -58,75 +62,127 @@ function togglePreview(row, isVisible) {
   }
 }
 
-function renderMatches(matches) {
-  listEl.textContent = "";
-  emptyEl.style.display = matches.length ? "none" : "";
-
-  const previewObserver = new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      togglePreview(entry.target, entry.isIntersecting);
-    }
-  });
-
-  for (const match of matches) {
-    const row = document.createElement("div");
-    row.className = "row";
-    row.dataset.url = match.url;
-
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.className = "pick";
-    checkbox.addEventListener("change", updateSendState);
-    // Clicking anywhere else on the row toggles the checkbox too.
-    // (Clicks on the checkbox itself are handled natively above.)
-    row.addEventListener("click", (event) => {
-      if (event.target !== checkbox) {
-        event.preventDefault();
-        checkbox.click();
+function ensurePreviewObserver() {
+  if (!previewObserver) {
+    previewObserver = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        togglePreview(entry.target, entry.isIntersecting);
       }
     });
-
-    const video = document.createElement("video");
-    video.className = "thumb";
-    video.muted = true;
-    video.loop = true;
-    video.playsInline = true;
-    video.preload = "none";
-    video.setAttribute("aria-label", "loading preview…");
-    video.addEventListener(
-      "error",
-      () => video.setAttribute("aria-label", "no preview"),
-      { once: true },
-    );
-
-    const meta = document.createElement("div");
-    meta.className = "meta";
-    const urlEl = document.createElement("div");
-    urlEl.className = "url";
-    urlEl.textContent = truncateMiddle(match.url);
-    urlEl.title = match.url;
-    const timeEl = document.createElement("div");
-    timeEl.className = "time";
-    timeEl.textContent = new Date(match.firstSeen).toLocaleTimeString();
-    meta.append(urlEl, timeEl);
-
-    row.append(checkbox, video, meta);
-    listEl.appendChild(row);
-    previewObserver.observe(row);
   }
+  return previewObserver;
+}
+
+function clearMatches() {
+  listEl.textContent = "";
+  seenUrls.clear();
+  emptyEl.style.display = "";
   updateSendState();
 }
 
-async function getMatchesFromActiveTab() {
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  if (!tab || tab.id == null) return [];
-  try {
-    const response = await chrome.tabs.sendMessage(tab.id, { type: "listMatches" });
-    return response?.matches || [];
-  } catch {
-    return [];
-  }
+/** Append one match row (deduped by URL). Returns true if appended. */
+function appendMatch(match) {
+  if (!match?.url || seenUrls.has(match.url)) return false;
+  seenUrls.add(match.url);
+
+  const row = document.createElement("div");
+  row.className = "row";
+  row.dataset.url = match.url;
+
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.className = "pick";
+  checkbox.addEventListener("change", updateSendState);
+  // Clicking anywhere else on the row toggles the checkbox too.
+  // (Clicks on the checkbox itself are handled natively above.)
+  row.addEventListener("click", (event) => {
+    if (event.target !== checkbox) {
+      event.preventDefault();
+      checkbox.click();
+    }
+  });
+
+  const video = document.createElement("video");
+  video.className = "thumb";
+  video.muted = true;
+  video.loop = true;
+  video.playsInline = true;
+  video.preload = "none";
+  video.setAttribute("aria-label", "loading preview…");
+  video.addEventListener(
+    "error",
+    () => video.setAttribute("aria-label", "no preview"),
+    { once: true },
+  );
+
+  const meta = document.createElement("div");
+  meta.className = "meta";
+  const urlEl = document.createElement("div");
+  urlEl.className = "url";
+  urlEl.textContent = truncateMiddle(match.url);
+  urlEl.title = match.url;
+  const timeEl = document.createElement("div");
+  timeEl.className = "time";
+  timeEl.textContent = new Date(match.firstSeen).toLocaleTimeString();
+  meta.append(urlEl, timeEl);
+
+  row.append(checkbox, video, meta);
+  listEl.appendChild(row);
+  ensurePreviewObserver().observe(row);
+  emptyEl.style.display = "none";
+  updateSendState();
+  return true;
 }
+
+/**
+ * Reconcile the list with a content-script snapshot: reset on page
+ * change, drop rows no longer present, append anything new.
+ */
+function syncMatches(matches, pageUrl) {
+  if (pageUrl && knownPageUrl && pageUrl !== knownPageUrl) {
+    clearMatches();
+  }
+  if (pageUrl) knownPageUrl = pageUrl;
+
+  const incoming = new Set((matches || []).map((match) => match.url));
+  for (const row of [...listEl.querySelectorAll(".row")]) {
+    if (!incoming.has(row.dataset.url)) {
+      previewObserver?.unobserve(row);
+      row.remove();
+      seenUrls.delete(row.dataset.url);
+    }
+  }
+  for (const match of matches || []) {
+    appendMatch(match);
+  }
+  emptyEl.style.display = seenUrls.size ? "none" : "";
+  updateSendState();
+}
+
+async function syncFromContent() {
+  if (activeTabId == null) return;
+  let response;
+  try {
+    response = await chrome.tabs.sendMessage(activeTabId, { type: "listMatches" });
+  } catch {
+    return; // No content script on this tab (yet); keep showing what we have.
+  }
+  if (!response) return;
+  syncMatches(response.matches || [], response.pageUrl);
+}
+
+// Live updates pushed by the content script as new matches arrive while
+// scrolling. Filtered to the tab this popup is showing.
+chrome.runtime.onMessage.addListener((message, sender) => {
+  if (activeTabId == null || sender.tab?.id !== activeTabId) return false;
+  if (message?.type === "matchAdded" && message.match) {
+    appendMatch(message.match);
+  } else if (message?.type === "matchesReset") {
+    knownPageUrl = message.pageUrl || knownPageUrl;
+    clearMatches();
+  }
+  return false;
+});
 
 function createJobRow(url) {
   const el = document.createElement("div");
@@ -262,6 +318,9 @@ sendBtn.addEventListener("click", sendSelected);
   const stored = await chrome.storage.local.get({ companionUrl: DEFAULT_COMPANION });
   companionBase = String(stored.companionUrl || DEFAULT_COMPANION).replace(/\/+$/, "");
   await checkHealth();
-  const matches = await getMatchesFromActiveTab();
-  renderMatches(matches);
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  activeTabId = tab?.id ?? null;
+  await syncFromContent();
+  // Reconcile periodically in case a pushed update was missed.
+  setInterval(syncFromContent, 3000);
 })();
