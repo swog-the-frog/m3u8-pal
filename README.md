@@ -25,7 +25,8 @@ Personal weekend project; local sandbox use only. See
 ## Run the companion
 
 ```bash
-python3 companion/server.py
+uv sync
+uv run python companion/server.py
 # listening on http://127.0.0.1:8765, staging finished MP4s in ~/Videos/X
 # optional: --host, --port, --output-dir
 ```
