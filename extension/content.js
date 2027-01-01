@@ -4,7 +4,7 @@
   // Enlarge the resource-timing buffer before anything loads, so early
   // entries are less likely to be evicted before observing starts.
   try {
-    performance.setResourceTimingBufferSize(1000);
+    performance.setResourceTimingBufferSize(5000);
   } catch {
     // Older engines may not expose this; buffered entries still help.
   }
@@ -13,6 +13,7 @@
     regex: null,
     pageUrl: location.href,
     matches: new Map(), // url -> {url, firstSeen}
+    removedUrls: new Set(), // downloaded matches to keep hidden this session
     observer: null,
     navTimer: null,
   };
@@ -47,14 +48,16 @@
 
   function checkNavigation() {
     if (location.href !== state.pageUrl) {
+      // SPA navigations (e.g. opening a post modal) keep the tab session;
+      // retain captured matches instead of clearing them.
       state.pageUrl = location.href;
-      state.matches.clear();
-      notify({ type: "matchesReset", pageUrl: location.href });
+      notify({ type: "pageChanged", pageUrl: location.href });
     }
   }
 
   function addEntry(entry) {
     if (!state.regex || !entry || !entry.name) return;
+    if (state.removedUrls.has(entry.name)) return;
     if (!state.regex.test(entry.name)) return;
     if (!state.matches.has(entry.name)) {
       const match = { url: entry.name, firstSeen: Date.now() };
@@ -69,14 +72,23 @@
       state.observer.disconnect();
       state.observer = null;
     }
+    // Retain matches that still satisfy the (possibly new) rule instead
+    // of clearing and rescanning only the resource buffer, which may no
+    // longer contain older entries.
+    const previous = [...state.matches.values()];
     state.matches.clear();
+    if (state.regex) {
+      for (const match of previous) {
+        if (state.regex.test(match.url)) state.matches.set(match.url, match);
+      }
+    }
     notify({ type: "matchesReset", pageUrl: location.href });
     clearInterval(state.navTimer);
     state.navTimer = null;
     if (!state.regex) return;
 
     try {
-      performance.setResourceTimingBufferSize(1000);
+      performance.setResourceTimingBufferSize(5000);
     } catch {
       // Older engines may not expose this; buffered entries still help.
     }
@@ -101,10 +113,17 @@
     if (!message) return false;
     if (message.type === "removeMatch" && message.url) {
       state.matches.delete(message.url);
+      state.removedUrls.add(message.url);
       return false;
     }
     if (message.type !== "listMatches") return false;
     checkNavigation();
+    // Recover any buffered entries the observer callback may have missed.
+    if (state.regex) {
+      for (const entry of performance.getEntriesByType("resource")) {
+        addEntry(entry);
+      }
+    }
     sendResponse({
       pageUrl: location.href,
       matches: [...state.matches.values()],

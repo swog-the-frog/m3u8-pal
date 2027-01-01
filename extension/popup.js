@@ -74,13 +74,6 @@ function ensurePreviewObserver() {
   return previewObserver;
 }
 
-function clearMatches() {
-  listEl.textContent = "";
-  seenUrls.clear();
-  emptyEl.style.display = "";
-  updateSendState();
-}
-
 /**
  * Hide a match row after its download completed. The URL stays in
  * downloadedUrls for this popup session (until the page changes), is
@@ -178,14 +171,12 @@ function appendMatch(match) {
 }
 
 /**
- * Reconcile the list with a content-script snapshot: reset on page
- * change, drop rows no longer present, append anything new.
+ * Reconcile the list with a content-script snapshot: drop rows no
+ * longer present, append anything new.
  */
 function syncMatches(matches, pageUrl) {
-  if (pageUrl && knownPageUrl && pageUrl !== knownPageUrl) {
-    downloadedUrls.clear();
-    clearMatches();
-  }
+  // Matches are retained across SPA navigations, so a page change just
+  // updates the known URL; the diff below adds/removes rows as needed.
   if (pageUrl) knownPageUrl = pageUrl;
 
   const incoming = new Set((matches || []).map((match) => match.url));
@@ -221,12 +212,10 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   if (activeTabId == null || sender.tab?.id !== activeTabId) return false;
   if (message?.type === "matchAdded" && message.match) {
     appendMatch(message.match);
-  } else if (message?.type === "matchesReset") {
-    if (message.pageUrl && knownPageUrl && message.pageUrl !== knownPageUrl) {
-      downloadedUrls.clear();
-    }
-    knownPageUrl = message.pageUrl || knownPageUrl;
-    clearMatches();
+  } else if (message?.type === "matchesReset" || message?.type === "pageChanged") {
+    // Content retains matches across navigations/rule changes; reconcile
+    // from its snapshot instead of clearing the list.
+    void syncFromContent();
   }
   return false;
 });
