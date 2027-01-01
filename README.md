@@ -34,8 +34,9 @@ python3 companion/server.py
 
 ```bash
 docker compose up -d --build
-# publishes 127.0.0.1:8765 (the extension's default companion URL works
-# unchanged) and stages files in ~/m3u8-pal-stage
+# publishes 0.0.0.0:8765 (LAN-reachable; no auth, trusted networks only)
+# and stages files in ~/m3u8-pal-stage. From another machine, set the
+# extension's companion URL to http://<this-host>:8765
 docker compose down   # stop
 ```
 

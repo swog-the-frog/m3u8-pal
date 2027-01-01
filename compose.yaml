@@ -4,9 +4,10 @@ services:
     image: m3u8-pal-companion:local
     container_name: m3u8-pal-companion
     ports:
-      # Loopback only on the host; the extension's default companion URL
-      # (http://127.0.0.1:8765) works unchanged.
-      - "127.0.0.1:8765:8765"
+      # All host interfaces (LAN-reachable; the companion has no auth, so
+      # only publish this on trusted networks). From another machine,
+      # point the extension's companion URL at http://<this-host>:8765.
+      - "0.0.0.0:8765:8765"
     volumes:
       - "${HOME}/m3u8-pal-stage:/stage"
     restart: unless-stopped
