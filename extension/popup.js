@@ -14,6 +14,8 @@ let knownPageUrl = null;
 const seenUrls = new Set();
 const downloadedUrls = new Set();
 let previewObserver = null;
+let popupStateReady = false;
+let popupStateSaveTimer = null;
 
 function truncateMiddle(text, max = 76) {
   if (text.length <= max) return text;
@@ -25,6 +27,103 @@ function updateSendState() {
   const count = listEl.querySelectorAll(".pick:checked").length;
   selectedCountEl.textContent = `${count} selected`;
   sendBtn.disabled = count === 0;
+  schedulePopupStateSave();
+}
+
+function popupStateKey() {
+  return activeTabId == null ? null : `popupState:${activeTabId}`;
+}
+
+function hostnameOf(url) {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return null;
+  }
+}
+
+function schedulePopupStateSave() {
+  if (!popupStateReady) return;
+  clearTimeout(popupStateSaveTimer);
+  popupStateSaveTimer = setTimeout(() => {
+    void savePopupState();
+  }, 150);
+}
+
+async function savePopupState() {
+  const key = popupStateKey();
+  if (!key || !popupStateReady) return;
+
+  const checkedUrls = [...listEl.querySelectorAll(".pick:checked")]
+    .map((input) => input.closest(".row")?.dataset.url)
+    .filter(Boolean);
+
+  let anchorUrl = null;
+  let anchorOffset = 0;
+  for (const row of listEl.querySelectorAll(".row")) {
+    if (row.offsetTop + row.offsetHeight > listEl.scrollTop) {
+      anchorUrl = row.dataset.url;
+      anchorOffset = row.offsetTop - listEl.scrollTop;
+      break;
+    }
+  }
+
+  try {
+    await chrome.storage.session.set({
+      [key]: {
+        pageUrl: knownPageUrl,
+        checkedUrls,
+        anchorUrl,
+        anchorOffset,
+        scrollTop: listEl.scrollTop,
+      },
+    });
+  } catch {
+    // Session storage unavailable; state just won't persist.
+  }
+}
+
+async function restorePopupState() {
+  const key = popupStateKey();
+  if (!key) return;
+
+  let stored;
+  try {
+    stored = (await chrome.storage.session.get(key))[key];
+  } catch {
+    stored = null;
+  }
+
+  const storedHost = hostnameOf(stored?.pageUrl);
+  const currentHost = hostnameOf(knownPageUrl);
+  if (!stored || (storedHost && currentHost && storedHost !== currentHost)) {
+    popupStateReady = true;
+    return;
+  }
+
+  const checked = new Set(stored.checkedUrls || []);
+  for (const row of listEl.querySelectorAll(".row")) {
+    const checkbox = row.querySelector(".pick");
+    if (checkbox) checkbox.checked = checked.has(row.dataset.url);
+  }
+  updateSendState();
+  popupStateReady = true;
+
+  requestAnimationFrame(() => {
+    let restored = false;
+    if (stored.anchorUrl) {
+      const anchorRow = [...listEl.querySelectorAll(".row")].find(
+        (row) => row.dataset.url === stored.anchorUrl,
+      );
+      if (anchorRow) {
+        listEl.scrollTop = anchorRow.offsetTop - (stored.anchorOffset || 0);
+        restored = true;
+      }
+    }
+    if (!restored && typeof stored.scrollTop === "number") {
+      listEl.scrollTop = stored.scrollTop;
+    }
+  });
 }
 
 async function checkHealth() {
@@ -382,6 +481,12 @@ sendBtn.addEventListener("click", sendSelected);
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   activeTabId = tab?.id ?? null;
   await syncFromContent();
+  await restorePopupState();
+  listEl.addEventListener("scroll", schedulePopupStateSave, { passive: true });
+  window.addEventListener("pagehide", () => {
+    clearTimeout(popupStateSaveTimer);
+    void savePopupState();
+  });
   // Reconcile periodically in case a pushed update was missed.
   setInterval(syncFromContent, 3000);
 })();
