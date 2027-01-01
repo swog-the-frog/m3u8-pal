@@ -34,8 +34,9 @@ python3 companion/server.py
 
 ```bash
 docker compose up -d --build
-# publishes 127.0.0.1:8765 (the extension's default companion URL works
-# unchanged) and stages files in ~/m3u8-pal-stage
+# publishes 127.0.0.1:8080 (forwarded to container port 8765) and
+# stages files in ~/m3u8-pal-stage; point the extension's companion
+# URL at http://127.0.0.1:8080 to use it
 docker compose down   # stop
 ```
 
