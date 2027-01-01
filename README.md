@@ -2,8 +2,8 @@
 
 A small Manifest V3 browser extension + local companion server. The
 extension collects playlist resource URLs on a page, keeps those matching
-a per-site regex (default for `x.com`: the master-playlist pattern
-`/pl/[^/]+\.m3u8`), and lets you pick which ones to send to the
+a per-site regex (default for `x.com`: master playlists and
+GIF/progressive MP4s), and lets you pick which ones to send to the
 companion. Popup rows show a lazily started native looping video preview
 where the browser supports HLS playback (e.g. Edge/Chromium 142+). For
 master playlists the companion selects the highest-bandwidth variant

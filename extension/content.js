@@ -1,5 +1,7 @@
 (() => {
-  const DEFAULT_RULES = [{ site: "x.com", pattern: "/pl/[^/]+\\.m3u8" }];
+  const DEFAULT_RULES = [
+    { site: "x.com", pattern: "/pl/[^/]+\\.m3u8|/tweet_video/[^/]+\\.mp4" },
+  ];
 
   // Enlarge the resource-timing buffer before anything loads, so early
   // entries are less likely to be evicted before observing starts.

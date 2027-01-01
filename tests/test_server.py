@@ -205,6 +205,17 @@ def test_media_playlist_uses_single_input(server, tmp_path):
     assert "-map" not in calls
 
 
+def test_direct_mp4_download_uses_single_input(server):
+    job_id = _download(server, "https://example.test/tweet_video/abc123.mp4?tag=10")
+    job = server.client.wait_for_job(job_id)
+    assert job["status"] == "done"
+    assert (server.staging_dir / job["file"]).exists()
+
+    calls = _ffmpeg_calls(server)
+    assert calls.count(" -i ") == 1
+    assert "-map" not in calls
+
+
 def test_file_not_available_while_running(server):
     job_id = _download(server, SLOW_URL)
     job = server.client.get(f"/jobs/{job_id}").json()
