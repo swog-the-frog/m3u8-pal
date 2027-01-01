@@ -370,10 +370,12 @@ function watchDownload(job, downloadId) {
 function startBrowserDownload(job) {
   job.downloadBtn.disabled = true;
   job.statusEl.textContent = "downloading…";
+  // No filename: specifying one anchors the save dialog to the default
+  // Downloads folder. Omitting it lets Edge remember the last folder;
+  // the companion's Content-Disposition still prefills the filename.
   chrome.downloads.download(
     {
       url: `${companionBase}/jobs/${job.id}/file`,
-      filename: job.file || "video.mp4",
       saveAs: true,
     },
     (downloadId) => {
