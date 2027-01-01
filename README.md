@@ -55,8 +55,8 @@ docker compose down   # stop
    looping video preview (started only when the popup opens and the row
    is visible; browsers without native HLS just show a placeholder),
    the URL, and the time it was first seen.
-3. Tick the playlist(s) you want and click **Send selected**.
-4. When a job shows `done`, click **Download…**. The browser asks where
+3. Tick the playlist(s) you want and click **Fetch selected**.
+4. When a job shows `done`, click **Save file…**. The browser asks where
    to save the MP4; once the transfer completes, the server deletes its
    staged copy.
 
