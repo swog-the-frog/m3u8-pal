@@ -30,6 +30,16 @@ python3 companion/server.py
 # optional: --host, --port, --output-dir
 ```
 
+## Run the companion in Docker
+
+```bash
+docker compose up -d --build
+# publishes 0.0.0.0:8765 (LAN-reachable; no auth, trusted networks only)
+# and stages files in ~/m3u8-pal-stage. From another machine, set the
+# extension's companion URL to http://<this-host>:8765
+docker compose down   # stop
+```
+
 ## Load the extension
 
 1. Start the companion above.
