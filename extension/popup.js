@@ -248,7 +248,7 @@ function createJobRow(url) {
   errorEl.className = "error";
 
   const downloadBtn = document.createElement("button");
-  downloadBtn.textContent = "Download…";
+  downloadBtn.textContent = "Save file…";
   downloadBtn.style.display = "none";
 
   const cancelBtn = document.createElement("button");
